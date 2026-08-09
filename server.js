@@ -213,10 +213,41 @@ app.get('/mapkit-token', (req, res) => {
   res.json({ token: process.env.MAPKIT_TOKEN || null });
 });
 
+// ─── Client caching ──────────────────────────────────────────────────
+// Every response already carries an Express ETag, but without Cache-Control a
+// browser will not revalidate — it just re-downloads the whole payload. That is
+// most of the outbound bandwidth on this service: /all/prices is ~300 KB gzipped
+// and the Fuel Daddy homepage re-pulls it every 15 minutes per open tab.
+//
+// max-age is set to each feed's own refresh interval, so a client is never told
+// to hold data longer than the value here is good for. Within the window a
+// repeat request is served from the browser cache; on expiry the ETag turns an
+// unchanged payload into a ~200 byte 304 instead of a full body.
+//
+// Only 200s get it. A cached 502 would pin an outage in place long after the
+// upstream recovered.
+const MAX_AGE = {
+  qld: 300,     // qld.js PRICES_CACHE_MS, 5 min
+  nsw: 1200,    // nswTick delta, 20 min
+  sa: 900,      // sa.js PRICES_CACHE_MS, 15 min
+  nt: 900,      // nt.js CACHE_MS, 15 min
+  tas: 900,     // tas.js CACHE_MS, 15 min
+  vic: 21600,   // 24h feed; 6h is a deliberately conservative fraction
+  wa: 21600,    // 24h feed, same
+  sites: 3600,  // station lists shift slowly; the modules hold them 24h
+  all: 300,     // as fresh as its freshest member, which is QLD
+};
+
+function cacheFor(res, seconds) {
+  if (res.statusCode >= 400) return;
+  res.set('Cache-Control', `public, max-age=${seconds}`);
+}
+
 // ─── QLD endpoints (legacy + explicit) ───────────────────────────────
 async function qldPricesHandler(req, res) {
   try {
     const data = await qld.getPrices();
+    cacheFor(res, MAX_AGE.qld);
     res.json(data);
   } catch (e) {
     console.error('[QLD] prices fetch failed:', e.message);
@@ -227,6 +258,7 @@ async function qldPricesHandler(req, res) {
 async function qldSitesHandler(req, res) {
   try {
     const result = await qld.getSites();
+    cacheFor(res, MAX_AGE.sites);
     res.json(result.data);
   } catch (e) {
     console.error('[QLD] sites fetch failed:', e.message);
@@ -259,11 +291,13 @@ function require503IfNotReady(res) {
 
 app.get('/nsw/prices', (req, res) => {
   if (require503IfNotReady(res)) return;
+  cacheFor(res, MAX_AGE.nsw);
   res.json({ SitePrices: nswState.prices.data });
 });
 
 app.get('/nsw/sites', (req, res) => {
   if (require503IfNotReady(res)) return;
+  cacheFor(res, MAX_AGE.sites);
   res.json(nswState.sites.data);
 });
 
@@ -292,6 +326,7 @@ app.get('/nsw/refresh', async (req, res) => {
 app.get('/vic/sites', async (req, res) => {
   if (!vicEnabled) return res.status(503).json({ error: 'VIC disabled — set VIC_CONSUMER_ID env var' });
   try {
+    cacheFor(res, MAX_AGE.sites);
     res.json(await vic.getSites());
   } catch (e) {
     console.error('[VIC] sites failed:', e.message);
@@ -302,6 +337,7 @@ app.get('/vic/sites', async (req, res) => {
 app.get('/vic/prices', async (req, res) => {
   if (!vicEnabled) return res.status(503).json({ error: 'VIC disabled — set VIC_CONSUMER_ID env var' });
   try {
+    cacheFor(res, MAX_AGE.vic);
     res.json(await vic.getPrices());
   } catch (e) {
     console.error('[VIC] prices failed:', e.message);
@@ -328,6 +364,7 @@ app.get('/vic/refresh', async (req, res) => {
 app.get('/sa/sites', async (req, res) => {
   if (!saEnabled) return res.status(503).json({ error: 'SA disabled — set SA_SUBSCRIBER_TOKEN env var' });
   try {
+    cacheFor(res, MAX_AGE.sites);
     res.json(await sa.getSites());
   } catch (e) {
     console.error('[SA] sites failed:', e.message);
@@ -338,6 +375,7 @@ app.get('/sa/sites', async (req, res) => {
 app.get('/sa/prices', async (req, res) => {
   if (!saEnabled) return res.status(503).json({ error: 'SA disabled — set SA_SUBSCRIBER_TOKEN env var' });
   try {
+    cacheFor(res, MAX_AGE.sa);
     res.json(await sa.getPrices());
   } catch (e) {
     console.error('[SA] prices failed:', e.message);
@@ -348,6 +386,7 @@ app.get('/sa/prices', async (req, res) => {
 // ─── WA endpoints (FuelWatch RSS, daily 24h-rule prices, no key) ──────
 app.get('/wa/sites', async (req, res) => {
   try {
+    cacheFor(res, MAX_AGE.sites);
     res.json(await wa.getSites());
   } catch (e) {
     console.error('[WA] sites failed:', e.message);
@@ -357,6 +396,7 @@ app.get('/wa/sites', async (req, res) => {
 
 app.get('/wa/prices', async (req, res) => {
   try {
+    cacheFor(res, MAX_AGE.wa);
     res.json(await wa.getPrices());
   } catch (e) {
     console.error('[WA] prices failed:', e.message);
@@ -380,6 +420,7 @@ app.get('/wa/refresh', async (req, res) => {
 // ─── NT endpoints (MyFuelNT scrape, real-time, no key) ───────────────
 app.get('/nt/sites', async (req, res) => {
   try {
+    cacheFor(res, MAX_AGE.sites);
     res.json(await nt.getSites());
   } catch (e) {
     console.error('[NT] sites failed:', e.message);
@@ -389,6 +430,7 @@ app.get('/nt/sites', async (req, res) => {
 
 app.get('/nt/prices', async (req, res) => {
   try {
+    cacheFor(res, MAX_AGE.nt);
     res.json(await nt.getPrices());
   } catch (e) {
     console.error('[NT] prices failed:', e.message);
@@ -412,6 +454,7 @@ app.get('/nt/refresh', async (req, res) => {
 // ─── TAS endpoints (FuelCheck TAS keyless AJAX, real-time, no key) ────
 app.get('/tas/sites', async (req, res) => {
   try {
+    cacheFor(res, MAX_AGE.sites);
     res.json(await tas.getSites());
   } catch (e) {
     console.error('[TAS] sites failed:', e.message);
@@ -421,6 +464,7 @@ app.get('/tas/sites', async (req, res) => {
 
 app.get('/tas/prices', async (req, res) => {
   try {
+    cacheFor(res, MAX_AGE.tas);
     res.json(await tas.getPrices());
   } catch (e) {
     console.error('[TAS] prices failed:', e.message);
@@ -493,6 +537,7 @@ app.get('/all/prices', async (req, res) => {
   } catch (e) {
     out.tasError = e.message;
   }
+  cacheFor(res, MAX_AGE.all);
   res.json(out);
 });
 
