@@ -68,6 +68,17 @@ try {
 const app = express();
 app.use(express.json());
 
+// Every */sites response gets the name-based brand fixes (brands.js) on its
+// way out, so each state route stays unaware of them.
+const { fixBrand } = require('./brands');
+app.use((req, res, next) => {
+  if (/\/sites\/?$/.test(req.path)) {
+    const json = res.json.bind(res);
+    res.json = body => json(Array.isArray(body) ? body.map(fixBrand) : body);
+  }
+  next();
+});
+
 // ─── CORS — both fueldaddy + sellanycarfast use this proxy ───────────
 const ALLOWED_ORIGINS = new Set([
   'https://fueldaddy.com.au',
