@@ -13,4 +13,6 @@ ok('S24 under Shell is NOT rebranded', () => assert.strictEqual(fixBrand({ N: 'S
 ok('24Xpress id alias', () => assert.strictEqual(fixBrand({ N: 'Marsden Park', B: 3421291 }).B, 'FD_24Xpress'));
 ok('plain independent untouched', () => assert.strictEqual(fixBrand({ N: 'Mole Creek Servo', B: 12 }).B, 12));
 ok('input not mutated', () => { const s = { N: 'OTR Como', B: 20 }; fixBrand(s); assert.strictEqual(s.B, 20); });
+ok('VIC Shell filed under operator → Shell', () => assert.strictEqual(fixBrand({ N: 'Shell Thornbury', B: '12', BrandName: 'Eagle Group' }).B, '20'));
+ok('"Bpm Motors" is not BP', () => assert.strictEqual(fixBrand({ N: 'Bpm Motors', B: '12' }).B, '12'));
 console.log('brands.test.js: ALL PASS');
