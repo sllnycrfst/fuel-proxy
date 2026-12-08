@@ -68,17 +68,6 @@ try {
 const app = express();
 app.use(express.json());
 
-// Every */sites response gets the name-based brand fixes (brands.js) on its
-// way out, so each state route stays unaware of them.
-const { fixBrand } = require('./brands');
-app.use((req, res, next) => {
-  if (/\/sites\/?$/.test(req.path)) {
-    const json = res.json.bind(res);
-    res.json = body => json(Array.isArray(body) ? body.map(fixBrand) : body);
-  }
-  next();
-});
-
 // ─── CORS — both fueldaddy + sellanycarfast use this proxy ───────────
 const ALLOWED_ORIGINS = new Set([
   'https://fueldaddy.com.au',
@@ -99,6 +88,22 @@ app.use((req, res, next) => {
   res.header('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
   res.header('Access-Control-Allow-Headers', 'Content-Type');
   if (req.method === 'OPTIONS') return res.sendStatus(200);
+  next();
+});
+
+// ─── Ready-made replies ──────────────────────────────────────────────
+// Must stay after CORS (a cached reply still needs those headers) and before
+// the brand fixes (so the kept copy already has them).
+app.use(require('./reply-cache')());
+
+// Every */sites response gets the name-based brand fixes (brands.js) on its
+// way out, so each state route stays unaware of them.
+const { fixBrand } = require('./brands');
+app.use((req, res, next) => {
+  if (/\/sites\/?$/.test(req.path)) {
+    const json = res.json.bind(res);
+    res.json = body => json(Array.isArray(body) ? body.map(fixBrand) : body);
+  }
   next();
 });
 
