@@ -15,4 +15,8 @@ ok('plain independent untouched', () => assert.strictEqual(fixBrand({ N: 'Mole C
 ok('input not mutated', () => { const s = { N: 'OTR Como', B: 20 }; fixBrand(s); assert.strictEqual(s.B, 20); });
 ok('VIC Shell filed under operator → Shell', () => assert.strictEqual(fixBrand({ N: 'Shell Thornbury', B: '12', BrandName: 'Eagle Group' }).B, '20'));
 ok('"Bpm Motors" is not BP', () => assert.strictEqual(fixBrand({ N: 'Bpm Motors', B: '12' }).B, '12'));
+ok('VIC Apco filed as Independent → Apco by BrandName', () => assert.strictEqual(fixBrand({ N: 'APCO Warrnambool', B: '12', BrandName: 'Apco Service Stations' }).B, 'VIC_ApcoServiceStations'));
+ok('TAS Tas Petroleum under another name → Tas Petroleum', () => assert.strictEqual(fixBrand({ N: 'NK Energy Co Kingston Beach', B: '12', BrandName: 'Tas Petroleum' }).B, 'FD_TasPetroleum'));
+ok('BrandName map ignores branded sites', () => assert.strictEqual(fixBrand({ N: 'Mogas Timboon', B: '2', BrandName: 'Mogas' }).B, '2'));
+ok('Shell Express ids alias to Shell', () => assert.strictEqual(fixBrand({ N: 'Shell Express Geelong West', B: 'VIC_ShellExpress' }).B, '20'));
 console.log('brands.test.js: ALL PASS');

@@ -38,6 +38,18 @@ const RULES = [
 const ALIAS = {
   '3421291': 'FD_24Xpress', 'VIC_24Xpress': 'FD_24Xpress', 'NSW_24Xpresslogo': 'FD_24Xpress',
   'VIC_OnTheRun': '169',
+  'VIC_ShellExpress': '20', 'NSW_ShellExpress': '20', 'WA_ShellExpress': '20',
+};
+
+// Chains some feeds file as Independent while still naming the chain in
+// BrandName, with station names that don't start with the chain name
+// ("NK Energy Co Kingston Beach" is Tas Petroleum). Only used on generic ids.
+const BRAND_NAME = {
+  'Apco Service Stations': 'VIC_ApcoServiceStations',
+  'Mogas': 'VIC_Mogas',
+  'iOR': 'VIC_iOR',
+  'SINOPEC': 'VIC_SINOPEC',
+  'Tas Petroleum': 'FD_TasPetroleum',
 };
 
 function fixBrand(site) {
@@ -49,8 +61,9 @@ function fixBrand(site) {
     if (!GENERIC.has(b) && !(r.over || []).includes(b)) break;
     return { ...site, B: r.B, BrandName: r.name };
   }
+  if (GENERIC.has(b) && BRAND_NAME[site.BrandName]) return { ...site, B: BRAND_NAME[site.BrandName] };
   if (ALIAS[b]) return { ...site, B: ALIAS[b] };
   return site;
 }
 
-module.exports = { fixBrand, RULES, ALIAS };
+module.exports = { fixBrand, RULES, ALIAS, BRAND_NAME };
