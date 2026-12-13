@@ -19,4 +19,5 @@ ok('VIC Apco filed as Independent → Apco by BrandName', () => assert.strictEqu
 ok('TAS Tas Petroleum under another name → Tas Petroleum', () => assert.strictEqual(fixBrand({ N: 'NK Energy Co Kingston Beach', B: '12', BrandName: 'Tas Petroleum' }).B, 'FD_TasPetroleum'));
 ok('BrandName map ignores branded sites', () => assert.strictEqual(fixBrand({ N: 'Mogas Timboon', B: '2', BrandName: 'Mogas' }).B, '2'));
 ok('Shell Express ids alias to Shell', () => assert.strictEqual(fixBrand({ N: 'Shell Express Geelong West', B: 'VIC_ShellExpress' }).B, '20'));
+ok('NSW Freedom Fuels filed as Independent → Freedom Fuels', () => assert.strictEqual(fixBrand({ N: 'Freedom Fuels Armidale', B: 'NSW_Independent' }).B, '110'));
 console.log('brands.test.js: ALL PASS');

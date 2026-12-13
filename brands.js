@@ -23,6 +23,7 @@ const RULES = [
   { re: /^24\s?xpress/i,       B: 'FD_24Xpress',     name: '24Xpress' },
   { re: /^tas petroleum/i,     B: 'FD_TasPetroleum', name: 'Tas Petroleum' },
   { re: /^hope energy/i,       B: 'FD_HopeEnergy',   name: 'Hope Energy' },
+  { re: /^freedom fuels?\b/i,   B: '110',             name: 'Freedom Fuels' },
   // VIC lists some major-brand sites under their operator (Eagle Group, Mildura
   // Servo...) as Independent; the station name still carries the brand.
   { re: /^shell\b/i,           B: '20',              name: 'Shell' },
