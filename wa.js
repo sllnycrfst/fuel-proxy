@@ -8,7 +8,8 @@
 //   getPrices() -> { SitePrices: [ { SiteId, FuelId, Price, TransactionDateUtc, CollectionMethod:'W' } ] }
 //
 // WA runs a 24-hour rule: one price per day, set in advance (tomorrow's prices
-// publish after 2:30pm WST). So we cache 24h and refresh daily. No key needed,
+// publish after 2:30pm WST), changing at 6am WST. server.js re-checks hourly;
+// CACHE_MS is only the age at which a request forces a refresh. No key needed,
 // so WA is always enabled.
 
 const fetch = require('node-fetch');
@@ -106,6 +107,8 @@ async function fetchProduct(product) {
 async function buildAll() {
   const sitesByKey = new Map();
   const SitePrices = [];
+  let failed = 0;
+  let feedDate = '';
 
   for (const [product, fuelId] of Object.entries(PRODUCT_TO_QLD_ID)) {
     let xml;
@@ -113,6 +116,7 @@ async function buildAll() {
       xml = await fetchProduct(product);
     } catch (e) {
       console.warn(`[WA] product ${product} fetch failed:`, e.message);
+      failed++;
       continue; // partial data better than none
     }
     const items = xml.match(/<item>[\s\S]*?<\/item>/gi) || [];
@@ -142,6 +146,7 @@ async function buildAll() {
         });
       }
       const dateStr = tag(it, 'date'); // YYYY-MM-DD
+      if (dateStr > feedDate) feedDate = dateStr;
       SitePrices.push({
         SiteId: sid,
         FuelId: fuelId,
@@ -152,7 +157,17 @@ async function buildAll() {
     }
   }
 
-  return { sites: Array.from(sitesByKey.values()), prices: { SitePrices } };
+  return { sites: Array.from(sitesByKey.values()), prices: { SitePrices }, failed, feedDate };
+}
+
+// The date whose prices are in force: it rolls over at 6am Perth (UTC+8) = UTC+2 midnight.
+const fuelDay = now => new Date(now + 2 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
+// Should an hourly refresh keep the current cache instead of taking this build?
+function keepCurrent(built, cacheAgeMs, now) {
+  if (built.feedDate > fuelDay(now)) return 'feed has prices not in force until 6am Perth';
+  if (built.failed && cacheAgeMs < 6 * 60 * 60 * 1000) return `${built.failed} fuel(s) missing`;
+  return null;
 }
 
 let cache = { sites: null, prices: null, fetchedAt: 0, lastError: null };
@@ -164,6 +179,11 @@ function isEnabled() {
 async function refresh() {
   const built = await buildAll();
   if (!built.sites.length) throw new Error('FuelWatch returned no stations');
+  if (cache.sites) {
+    const now = Date.now();
+    const why = keepCurrent(built, now - cache.fetchedAt, now);
+    if (why) { console.warn(`[WA] keeping current prices: ${why}`); return cache; }
+  }
   cache = { sites: built.sites, prices: built.prices, fetchedAt: Date.now(), lastError: null };
   console.log(`[WA] refresh ok: ${built.sites.length} sites, ${built.prices.SitePrices.length} prices`);
   return cache;
@@ -204,4 +224,4 @@ function state() {
   };
 }
 
-module.exports = { isEnabled, refresh, getSites, getPrices, state };
+module.exports = { isEnabled, refresh, getSites, getPrices, state, fuelDay, keepCurrent };

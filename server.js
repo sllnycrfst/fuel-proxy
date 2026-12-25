@@ -248,8 +248,8 @@ const MAX_AGE = {
   sa: 900,      // sa.js PRICES_CACHE_MS, 15 min
   nt: 900,      // nt.js CACHE_MS, 15 min
   tas: 900,     // tas.js CACHE_MS, 15 min
-  vic: 21600,   // 24h feed; 6h is a deliberately conservative fraction
-  wa: 21600,    // 24h feed, same
+  vic: 1800,    // re-checked hourly; longer would hide the daily change
+  wa: 1800,     // same
   sites: 3600,  // station lists shift slowly; the modules hold them 24h
   all: 300,     // as fresh as its freshest member, which is QLD
 };
@@ -575,19 +575,21 @@ app.listen(PORT, () => {
 
   console.log(`[combined-proxy] VIC ${vicEnabled ? 'enabled' : 'disabled'}`);
   if (vicEnabled) {
-    // Warm the cache on boot, then self-refresh daily (the feed updates once/day).
+    // Warm the cache on boot, then re-check hourly. The feed changes once
+    // a day, but a 24h timer counts from boot and served prices up to a day late.
     vic.refresh().catch(e => console.error('[VIC] boot refresh failed:', e.message));
     setInterval(() => {
-      vic.refresh().catch(e => console.error('[VIC] daily refresh failed:', e.message));
-    }, 24 * 60 * 60 * 1000);
+      vic.refresh().catch(e => console.error('[VIC] hourly refresh failed:', e.message));
+    }, 60 * 60 * 1000);
   }
 
-  // WA FuelWatch — no key, always on. Warm on boot + daily refresh (24h rule).
+  // WA FuelWatch — no key, always on. Warm on boot + hourly re-check
+  // (prices change once a day at 6am Perth time).
   console.log('[combined-proxy] WA enabled (FuelWatch, no key)');
   wa.refresh().catch(e => console.error('[WA] boot refresh failed:', e.message));
   setInterval(() => {
-    wa.refresh().catch(e => console.error('[WA] daily refresh failed:', e.message));
-  }, 24 * 60 * 60 * 1000);
+    wa.refresh().catch(e => console.error('[WA] hourly refresh failed:', e.message));
+  }, 60 * 60 * 1000);
 
   // NT MyFuelNT — no key, always on, real-time feed. Warm on boot + refresh every 15 min.
   console.log('[combined-proxy] NT enabled (MyFuelNT, no key)');

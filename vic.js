@@ -5,12 +5,13 @@
 //   getPrices() -> { SitePrices: [ { SiteId, FuelId, Price, TransactionDateUtc, CollectionMethod } ] }
 //
 // The Fair Fuel Open Data feed is published with a ~24h delay and only
-// changes once a day, so we cache for 24h (no delta endpoint exists).
+// changes once a day. server.js re-checks it hourly; CACHE_MS is only the
+// age at which a request forces a refresh itself (no delta endpoint exists).
 // One /fuel/prices call returns stations AND prices together.
 //
 // Auth: x-consumer-id (env VIC_CONSUMER_ID), x-transactionid (UUID v4 per
 // request), User-Agent. HTTPS only. Rate limit 10 req/60s — we make at
-// most 2 calls per daily refresh (brands + prices), so never close.
+// most 2 calls per hourly refresh (brands + prices), so never close.
 
 const fetch = require('node-fetch');
 const crypto = require('crypto');
@@ -161,7 +162,7 @@ function build(pricesPayload, brandsPayload) {
       // so the existing outage detection (page-fuel-outages.php +
       // fd-live-snapshot.php, both treat Price > 8000 as "out") picks it up with
       // NO website change. When the station restocks isAvailable flips true and
-      // the sentinel disappears on the next daily refresh. updatedAt is the
+      // the sentinel disappears on the next refresh. updatedAt is the
       // feed's batch date (~1 day old), so it passes the 7-day freshness gate.
       if (p.isAvailable === false) {
         SitePrices.push({
@@ -186,6 +187,7 @@ function build(pricesPayload, brandsPayload) {
   return { sites, prices: { SitePrices } };
 }
 
+let lastBrands = null;
 let cache = { sites: null, prices: null, fetchedAt: 0, lastError: null };
 
 function isEnabled() {
@@ -195,12 +197,11 @@ function isEnabled() {
 async function refresh() {
   if (!isEnabled()) throw new Error('VIC disabled — set VIC_CONSUMER_ID env var');
   // brands is best-effort (icons degrade to generic independent if it fails)
-  let brands = null;
-  try { brands = await vicGet('/fuel/reference-data/brands'); }
-  catch (e) { console.warn('[VIC] brands fetch failed (icons degrade):', e.message); }
+  try { lastBrands = await vicGet('/fuel/reference-data/brands'); }
+  catch (e) { console.warn('[VIC] brands fetch failed (using last good list):', e.message); }
 
   const prices = await vicGet('/fuel/prices');
-  const built = build(prices, brands);
+  const built = build(prices, lastBrands);
   cache = { sites: built.sites, prices: built.prices, fetchedAt: Date.now(), lastError: null };
   console.log(`[VIC] refresh ok: ${built.sites.length} sites, ${built.prices.SitePrices.length} prices`);
   return cache;
