@@ -198,7 +198,7 @@ app.get('/', (req, res) => {
       'NSW':                    ['/nsw/prices', '/nsw/sites', '/nsw/suburbs', '/nsw/refresh?token=...'],
       'VIC':                    ['/vic/prices', '/vic/sites', '/vic/refresh?token=...'],
       'SA':                     ['/sa/prices', '/sa/sites'],
-      'WA':                     ['/wa/prices', '/wa/sites', '/wa/refresh?token=...'],
+      'WA':                     ['/wa/prices', '/wa/prices/tomorrow', '/wa/sites', '/wa/refresh?token=...'],
       'NT':                     ['/nt/prices', '/nt/sites', '/nt/refresh?token=...'],
       'TAS':                    ['/tas/prices', '/tas/sites', '/tas/refresh?token=...'],
       combined:                 ['/all/prices'],
@@ -420,6 +420,12 @@ app.get('/wa/prices', async (req, res) => {
   }
 });
 
+// Next-day prices, published about 2:30pm Perth. Always 200: Date is null and SitePrices empty until then.
+app.get('/wa/prices/tomorrow', (req, res) => {
+  cacheFor(res, 300);
+  res.json(wa.getTomorrow());
+});
+
 app.get('/wa/refresh', async (req, res) => {
   const token = req.query.token;
   if (!process.env.REFRESH_TOKEN || token !== process.env.REFRESH_TOKEN) {
@@ -590,6 +596,11 @@ app.listen(PORT, () => {
   setInterval(() => {
     wa.refresh().catch(e => console.error('[WA] hourly refresh failed:', e.message));
   }, 60 * 60 * 1000);
+  // Tomorrow's prices: checked every 10 minutes, but it only calls FuelWatch
+  // from 2:30pm Perth until it holds the full set.
+  const waTomorrow = () => wa.refreshTomorrow().catch(e => console.error('[WA] tomorrow refresh failed:', e.message));
+  waTomorrow();
+  setInterval(waTomorrow, 10 * 60 * 1000);
 
   // NT MyFuelNT — no key, always on, real-time feed. Warm on boot + refresh every 15 min.
   console.log('[combined-proxy] NT enabled (MyFuelNT, no key)');

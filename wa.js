@@ -6,6 +6,7 @@
 // app shapes used for NSW/VIC/SA:
 //   getSites()  -> [ { S, N, A, B, BrandName, P, Sub, Pcode, Lat, Lng, State:'WA' } ]
 //   getPrices() -> { SitePrices: [ { SiteId, FuelId, Price, TransactionDateUtc, CollectionMethod:'W' } ] }
+//   getTomorrow() -> { Date: 'YYYY-MM-DD' | null, SitePrices: [ same rows ] }, empty until published
 //
 // WA runs a 24-hour rule: one price per day, set in advance (tomorrow's prices
 // publish after 2:30pm WST), changing at 6am WST. server.js re-checks hourly;
@@ -81,11 +82,11 @@ function stationId(lat, lng) {
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-async function fetchProduct(product) {
+async function fetchProduct(product, day) {
   let lastErr;
   for (let i = 0; i < ATTEMPTS; i++) {
     try {
-      const res = await fetch(`${WA_RSS}?Product=${product}`, {
+      const res = await fetch(`${WA_RSS}?Product=${product}${day ? `&Day=${day}` : ''}`, {
         method: 'GET',
         timeout: TIMEOUT_MS,
         headers: {
@@ -104,7 +105,7 @@ async function fetchProduct(product) {
   throw lastErr;
 }
 
-async function buildAll() {
+async function buildAll(day) {
   const sitesByKey = new Map();
   const SitePrices = [];
   let failed = 0;
@@ -113,7 +114,7 @@ async function buildAll() {
   for (const [product, fuelId] of Object.entries(PRODUCT_TO_QLD_ID)) {
     let xml;
     try {
-      xml = await fetchProduct(product);
+      xml = await fetchProduct(product, day);
     } catch (e) {
       console.warn(`[WA] product ${product} fetch failed:`, e.message);
       failed++;
@@ -170,6 +171,34 @@ function keepCurrent(built, cacheAgeMs, now) {
   return null;
 }
 
+// ─── Tomorrow's prices ───────────────────────────────────────────────
+// Kept apart from today's: `/wa/prices` must never carry a price that isn't in force.
+const NO_TOMORROW = { Date: null, SitePrices: [] };
+let tomorrow = { Date: null, SitePrices: [], failed: 0 };
+
+// Only a set dated after the prices in force counts, so it empties itself at 6am Perth.
+const pickTomorrow = (set, now) =>
+  set.Date && set.Date > fuelDay(now) ? { Date: set.Date, SitePrices: set.SitePrices } : NO_TOMORROW;
+
+// Worth asking FuelWatch? Published from 2:30pm Perth and then locked, so one full copy a day is enough.
+function tomorrowDue(set, now) {
+  if (pickTomorrow(set, now).Date && !set.failed) return false;
+  return new Date(now + 8 * 60 * 60 * 1000).toISOString().slice(11, 16) >= '14:30';
+}
+
+async function refreshTomorrow() {
+  if (!tomorrowDue(tomorrow, Date.now())) return;
+  const built = await buildAll('tomorrow');
+  const set = { Date: built.feedDate, SitePrices: built.prices.SitePrices, failed: built.failed };
+  const now = Date.now();
+  if (!pickTomorrow(set, now).Date) return; // not out yet
+  if (pickTomorrow(tomorrow, now).Date && set.failed >= tomorrow.failed) return; // no better than what we have
+  tomorrow = set;
+  console.log(`[WA] tomorrow (${set.Date}): ${set.SitePrices.length} prices, ${set.failed} fuel(s) missing`);
+}
+
+const getTomorrow = () => pickTomorrow(tomorrow, Date.now());
+
 let cache = { sites: null, prices: null, fetchedAt: 0, lastError: null };
 
 function isEnabled() {
@@ -221,7 +250,8 @@ function state() {
     prices: cache.prices ? cache.prices.SitePrices.length : 0,
     updatedAt: cache.fetchedAt ? new Date(cache.fetchedAt).toISOString() : null,
     lastError: cache.lastError,
+    tomorrow: getTomorrow().Date,
   };
 }
 
-module.exports = { isEnabled, refresh, getSites, getPrices, state, fuelDay, keepCurrent };
+module.exports = { isEnabled, refresh, getSites, getPrices, state, fuelDay, keepCurrent, refreshTomorrow, getTomorrow, pickTomorrow, tomorrowDue };
