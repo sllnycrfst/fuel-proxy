@@ -218,18 +218,38 @@ async function refresh() {
   return cache;
 }
 
+// One refresh at a time, shared by the timer, the manual route and requests.
+let inflight = null;
+let startedAt = 0;
+function refreshOnce() {
+  if (!inflight) {
+    startedAt = Date.now();
+    inflight = refresh()
+      .catch(e => { cache.lastError = e.message; throw e; })
+      .finally(() => { inflight = null; });
+    inflight.catch(() => {}); // callers that don't wait must not crash the process
+  }
+  return inflight;
+}
+
+// A full refresh takes over 10 minutes to give up when FuelWatch is down, and
+// /all/prices waits on this. So requests get the saved copy straight away, or
+// wait MAX_WAIT_MS at most when there isn't one.
+const MAX_WAIT_MS = 10000;
 async function ensureFresh() {
-  const now = Date.now();
-  if (cache.sites && now - cache.fetchedAt < CACHE_MS) return cache;
+  const age = Date.now() - cache.fetchedAt;
+  if (cache.sites && age < CACHE_MS) return cache;
+  const pending = refreshOnce();
+  if (cache.sites && age < STALE_MS) return cache;
+  let timer;
+  const giveUp = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(cache.lastError || 'FuelWatch not responding')),
+      Math.max(0, startedAt + MAX_WAIT_MS - Date.now()));
+  });
   try {
-    return await refresh();
-  } catch (e) {
-    cache.lastError = e.message;
-    if (cache.sites && now - cache.fetchedAt < STALE_MS) {
-      console.warn('[WA] upstream failed, serving stale cache:', e.message);
-      return cache;
-    }
-    throw e;
+    return await Promise.race([pending, giveUp]);
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -254,4 +274,4 @@ function state() {
   };
 }
 
-module.exports = { isEnabled, refresh, getSites, getPrices, state, fuelDay, keepCurrent, refreshTomorrow, getTomorrow, pickTomorrow, tomorrowDue };
+module.exports = { isEnabled, refresh: refreshOnce, getSites, getPrices, state, fuelDay, keepCurrent, refreshTomorrow, getTomorrow, pickTomorrow, tomorrowDue };
